@@ -7,3 +7,9 @@ publish = false
 
 [lints]
 workspace = true
+
+[dependencies]
+ledger-core = { version = "0.0.0", path = "../ledger-core" }
+
+[dev-dependencies]
+proptest = "1.11.0"

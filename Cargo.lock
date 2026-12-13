@@ -17,3 +17,6 @@ version = "0.0.0"
 [[package]]
 name = "sync-engine"
 version = "0.0.0"
+dependencies = [
+ "ledger-core",
+]

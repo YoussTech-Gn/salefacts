@@ -27,6 +27,8 @@
 //! let _: Quantity = Money::from_minor_units(1).into();
 //! ```
 
+mod event;
 mod units;
 
+pub use event::{DeviceId, Event, EventId, EventKind, Fact, InvalidEvent, ItemId, OrderId};
 pub use units::{Money, Quantity, ZeroQuantity};

@@ -1,0 +1,36 @@
+html {
+  color: #161616;
+  background: #ffffff;
+}
+
+body {
+  font-family: sans-serif;
+  line-height: 1.5;
+  max-width: 40rem;
+  margin: 1.5rem;
+}
+
+a {
+  color: #0b3a82;
+}
+
+a:focus-visible,
+a:focus {
+  outline: 3px solid #0b3a82;
+  outline-offset: 2px;
+}
+
+h1,
+h2,
+h3 {
+  line-height: 1.25;
+}
+
+section {
+  margin-top: 0.75rem;
+}
+
+section h3,
+section p {
+  margin: 0;
+}

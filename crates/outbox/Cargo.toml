@@ -13,4 +13,5 @@ ledger-core = { version = "0.0.0", path = "../ledger-core" }
 rusqlite = { version = "0.40.2", features = ["bundled"] }
 
 [dev-dependencies]
+rusqlite = { version = "0.40.2", features = ["functions"] }
 tempfile = "3.27.0"

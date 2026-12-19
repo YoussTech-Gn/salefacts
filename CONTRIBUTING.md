@@ -28,3 +28,13 @@ Conventional Commits: `<type>(<scope>): <imperative subject>`, subject at most 7
 - No placeholder implementations on `main`. An unfinished area stays absent rather than stubbed.
 - A `TODO` carries a task ID.
 - Do not commit logs, transcripts, prompts or generated reports.
+
+## Checks
+
+The `hygiene` check fails a pull request whose branch name, commit author, commit subject or trailers break the rules above. Commits must be authored as `YoussTech-Gn <242962393+YoussTech-Gn@users.noreply.github.com>`. Run the same check before pushing:
+
+```
+BASE=origin/main bash .github/hygiene.sh
+```
+
+If it fails, fix the commits on the same branch and push again; do not open a replacement pull request.

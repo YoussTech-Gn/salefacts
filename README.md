@@ -8,8 +8,8 @@ Many small shops sell from two or three phones on a weak connection. When two ph
 
 ## What it does
 
-- **Records every sale on the phone first.** An order and its payment are saved locally, online or offline. Nothing waits for a network.
-- **Never loses or doubles an event.** A crash cannot save a sale without also queuing it to send. Events that arrive twice or out of order are counted once.
+- **Designed to record every sale on the phone first.** An order and its payment are saved locally, online or offline, and nothing waits for a network. Today this is shown with simulated devices; there is no phone app yet.
+- **Never loses or doubles an event (inside the ledger).** A crash cannot save a sale without also queuing it to send, and events that arrive twice or out of order are counted once. Nothing sends the queue between real devices yet.
 - **Keeps three facts apart.** For each order the merchant sees *paid*, *reserved* and *handed over* separately. A paid order is not treated as a delivered one.
 - **Flags conflicts instead of hiding them.** When orders ask for more stock than exists, every competing order is marked *at risk*. No order is picked as the winner; staff decide to hand over, backorder or refund.
 

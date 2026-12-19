@@ -88,5 +88,5 @@ What the merchant does next (hand over, backorder or refund, per order) is a sta
 ## Limits
 
 - The devices are the in-memory simulator in `crates/sim`. No network, disk or clock is involved between them.
-- The merchant's view in step 4 is the JSON API of `contract/openapi.yaml`. The HTML status page at `/` shows payment, reservation and fulfillment but not the at-risk flag, which is a separate task.
+- The merchant's view in step 4 is the JSON API of `contract/openapi.yaml`. The HTML status page at `/` shows the same three facts and the at-risk flag.
 - No live model call and no WhatsApp call is made.

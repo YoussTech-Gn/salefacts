@@ -5,10 +5,10 @@
 //! list of events the test itself recorded, never from a replica, so a replica
 //! that loses, invents or repeats an event cannot make the check agree with it.
 //!
-//! The ledger has no stock and no "at risk" view yet. Stock is therefore a
-//! parameter of each generated run, and `at_risk` below is a reference
-//! derivation of rule 5. When the product grows a real derivation, it should be
-//! compared against this one instead of replacing it.
+//! Stock is a parameter of each generated run, and `at_risk` below is an
+//! independent reference derivation of rule 5. It is deliberately not the
+//! server's own derivation in `crates/server/src/stock.rs`, so the two can be
+//! compared instead of one vouching for the other.
 //!
 //! A failing run prints its seed. Replay one seed with
 //! `SIM_PROPERTY_SEED=<seed> cargo test -p sim --test properties`, or change the

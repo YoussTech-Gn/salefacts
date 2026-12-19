@@ -35,7 +35,7 @@ cargo run -p demo
 cargo run -p demo -- 7
 ```
 
-A seed that is not a whole number prints `usage: demo [seed], where seed is a whole number` and exits 1:
+A seed that is not a whole number exits 1 and prints `Error: "usage: demo [seed], where seed is a whole number"`:
 
 ```
 cargo run -p demo -- not-a-number
@@ -84,7 +84,7 @@ Verified by running, on 19 December 2026, from this repository, with `rustc 1.10
 - `cargo clippy --workspace --all-targets -- -D warnings` exited 0.
 - `cargo test --workspace` exited 0.
 - `cargo run -p demo` and `cargo run -p demo -- 7` both exited 0 and printed the same seed-7 run: after reconnect, both orders were at risk, both payments were recorded, reservation was `not_reserved`, fulfillment was `pending`, and availability reported `isPromise: false`.
-- `cargo run -p demo -- not-a-number` exited 1 with the usage line above.
+- `cargo run -p demo -- not-a-number` exited 1 and printed `Error: "usage: demo [seed], where seed is a whole number"`.
 - `cargo run -p server -- --help` exited 1 and printed the usage text.
 - `cargo run -p server -- /tmp/daftar-sync-missing-ledger.db` exited 1 with `no ledger file at /tmp/daftar-sync-missing-ledger.db`.
 - `cargo run -p server -- /tmp/daftar-sync-readme-ledger.db` printed `listening on http://127.0.0.1:8080`. The five `curl` commands above were then run against that process. The same ledger was also served on `127.0.0.1:18080` with an explicit listen address. The ledger file was created for this check with the table definitions in `crates/outbox`; that creation step is not a repository command.

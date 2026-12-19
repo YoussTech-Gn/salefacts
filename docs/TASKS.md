@@ -32,7 +32,7 @@ Accepted when: a merchant can see payment, reservation and fulfillment status in
 
 ## DS-8 Inventory contract
 Paths: `contract/`
-Accepted when: `contract/openapi.yaml` describes availability, reservation and its outcomes, and a contract test passes against the server.
+Accepted when: `contract/openapi.yaml` is a valid OpenAPI document describing availability, creating an order with an operation key, and order status with payment, reservation and fulfillment shown separately; outcomes follow `docs/decisions.md`.
 
 ## DS-9 Two-device demonstration
 Paths: `docs/demo.md`

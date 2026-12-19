@@ -105,7 +105,7 @@ fn build(specs: &[Spec]) -> Vec<Event> {
         };
         let event = Event::new(event_id, fact).unwrap();
         if event.kind() == ledger_core::EventKind::Ordered {
-            orders.push(event.order());
+            orders.push(event.order().unwrap());
         }
         events.push(event);
     }

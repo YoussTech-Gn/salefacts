@@ -103,7 +103,7 @@ fn generate(seed: u64) -> Result<Run, String> {
                     .replica()
                     .events()
                     .filter_map(|event| match event.fact() {
-                        Fact::Ordered { quantity, .. } => Some((event.order(), *quantity)),
+                        Fact::Ordered { quantity, .. } => Some((event.order().unwrap(), *quantity)),
                         _ => None,
                     })
                     .collect();
@@ -167,7 +167,7 @@ fn orders<'a>(
     for event in &events {
         if let Fact::Ordered { item, quantity } = event.fact() {
             views.insert(
-                event.order(),
+                event.order().unwrap(),
                 OrderView {
                     item: *item,
                     quantity: *quantity,
@@ -181,7 +181,8 @@ fn orders<'a>(
     for event in &events {
         let unknown = || format!("event {:?} refers to an order nobody recorded", event.id());
         match event.fact() {
-            Fact::Ordered { .. } => {}
+            // The simulator records no stock events, and stock is a run parameter here.
+            Fact::Ordered { .. } | Fact::StockReceived { .. } => {}
             Fact::Paid { order, amount } => {
                 let view = views.get_mut(order).ok_or_else(unknown)?;
                 view.paid_minor_units += amount.minor_units();
@@ -295,7 +296,7 @@ fn check(run: &Run) -> Result<(), String> {
             ));
         }
         for event in &run.recorded {
-            if event.kind() == EventKind::Ordered && !views.contains_key(&event.order()) {
+            if event.kind() == EventKind::Ordered && !views.contains_key(&event.order().unwrap()) {
                 return Err(format!("order {:?} is missing on device {who}", event.id()));
             }
         }
@@ -449,7 +450,7 @@ fn a_handed_over_order_is_no_longer_competing_for_stock() {
     sim.record(
         left,
         Fact::HandedOver {
-            order: order.order(),
+            order: order.order().unwrap(),
             quantity: quantity(1),
         },
     )

@@ -65,8 +65,11 @@ pub fn orders_from_events(
 
     let mut orders: BTreeMap<OrderId, OrderStatus> = BTreeMap::new();
     for event in replica.events() {
-        let status = orders.entry(event.order()).or_insert(OrderStatus {
-            order: event.order(),
+        let Some(order) = event.order() else {
+            continue;
+        };
+        let status = orders.entry(order).or_insert(OrderStatus {
+            order,
             line: None,
             payment: Payment::NotPaid,
             reservation: Reservation::NotReserved,
@@ -83,6 +86,8 @@ pub fn orders_from_events(
             Fact::HandedOver { quantity, .. } => {
                 status.fulfillment = add_handed(status.fulfillment, quantity);
             }
+            // Stock belongs to no order, and `event.order()` skipped it above.
+            Fact::StockReceived { .. } => {}
         }
     }
     Ok(orders.into_values().collect())
@@ -150,7 +155,7 @@ mod tests {
         Event::new(
             event_id(device, sequence),
             Fact::Paid {
-                order: order.order(),
+                order: order.order().unwrap(),
                 amount: Money::from_minor_units(amount),
             },
         )
@@ -161,7 +166,7 @@ mod tests {
         Event::new(
             event_id(device, sequence),
             Fact::Reserved {
-                order: order.order(),
+                order: order.order().unwrap(),
                 quantity: qty(units),
             },
         )
@@ -172,7 +177,7 @@ mod tests {
         Event::new(
             event_id(device, sequence),
             Fact::HandedOver {
-                order: order.order(),
+                order: order.order().unwrap(),
                 quantity: qty(units),
             },
         )
@@ -213,7 +218,7 @@ mod tests {
         let early = orders_from_events([payment]).unwrap();
         let late = orders_from_events([payment, order]).unwrap();
 
-        assert_eq!(early[0].order, order.order());
+        assert_eq!(early[0].order, order.order().unwrap());
         assert_eq!(early[0].line, None);
         assert_eq!(
             early[0].payment,

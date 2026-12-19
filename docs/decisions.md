@@ -26,6 +26,24 @@ This answers the first question in `docs/DESIGN.md` ("must a sale ever be final 
 - Staff carry the decision for every at-risk order. The system does not rank orders or pick a winner.
 - Tests for DS-6 and the contract in DS-8 check outcomes against these rules. No order may appear reserved or handed over unless an event says so.
 
+## DS-10a Stock on hand
+
+Status: default chosen while the owner was unavailable. The owner confirms it by merging this file.
+
+The contract reads a quantity on hand and an at-risk flag, and the ledger stored neither. Stock stays a fact in the ledger, which keeps rules 2 to 6 above unchanged.
+
+### Rules
+
+1. Units enter stock through a `StockReceived` event for an item. The events are added up, so replicas that hold the same events agree whatever order they arrived in and however often one was repeated. A level that devices overwrite would need a winner, and no device is first.
+2. An item is known once any stock was received for it. An order does not make an item known, and an unknown item is refused up front.
+3. Quantity on hand is the units received minus the units handed over for orders of that item, and never below zero. Reserving and paying take nothing out of it, because neither is a promise of stock.
+4. An order is at risk when it is pending (no hand-over recorded), and the pending orders of its item together ask for more than the quantity on hand. Every competing order is flagged. An item that no event gave stock to counts as zero, so its pending orders are flagged. This is derived on every read and is never stored.
+5. The ledger has no event that lowers stock other than a hand-over. A correction, such as a damaged unit, is a separate decision and a separate event.
+
+### If the owner prefers another source of stock
+
+A catalog table outside the ledger would be simpler, but each replica would then hold its own stock and the replicas could disagree without any event to explain why. Changing the contract so that stock is a parameter would break the clients written against it.
+
 ### If the owner prefers preallocated selling rights
 
 Candidate 2 in `docs/DESIGN.md`. Each device or channel holds a limited number of units it may confirm before disconnecting. What would change:

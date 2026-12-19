@@ -34,6 +34,15 @@ Accepted when: a merchant can see payment, reservation and fulfillment status in
 Paths: `contract/`
 Accepted when: `contract/openapi.yaml` is a valid OpenAPI document describing availability, creating an order with an operation key, and order status with payment, reservation and fulfillment shown separately; outcomes follow `docs/decisions.md`.
 
+## DS-10 Order and availability API
+Paths: `crates/server`
+Accepted when: the server implements `contract/openapi.yaml`, a test reads that file and checks every documented response, and the same operation key returns the stored result without a second order.
+Depends on DS-10a for the stock the contract reads.
+
+## DS-10a Stock on hand
+Paths: `crates/ledger-core`, `crates/outbox`, `crates/server`, `docs/decisions.md`
+Accepted when: stock received is a ledger event, quantity on hand and the at-risk flag are derived from recorded events, and an operation key and the events it caused are stored in one transaction.
+
 ## DS-9 Two-device demonstration
 Paths: `docs/demo.md`
 Accepted when: a recorded run shows two devices, one unit, disconnect, both sales, reconnect and the merchant's view.

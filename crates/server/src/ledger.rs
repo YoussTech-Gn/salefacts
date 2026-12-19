@@ -12,13 +12,26 @@ use rusqlite::{Connection, OpenFlags};
 
 use crate::error::Error;
 use crate::status::{OrderStatus, orders_from_events};
+use crate::stock::Stock;
 
 pub fn load_orders(path: &Path) -> Result<Vec<OrderStatus>, Error> {
+    Ok(load_snapshot(path)?.orders)
+}
+
+/// Orders and stock read from one consistent read of the ledger.
+pub struct Snapshot {
+    pub orders: Vec<OrderStatus>,
+    pub stock: Stock,
+}
+
+pub fn load_snapshot(path: &Path) -> Result<Snapshot, Error> {
     if !path.is_file() {
         return Err(Error::MissingDatabase(path.to_path_buf()));
     }
     let events = read_events(path)?;
-    orders_from_events(events).map_err(Error::Conflict)
+    let orders = orders_from_events(events.iter().copied()).map_err(Error::Conflict)?;
+    let stock = Stock::from_events(events, &orders).map_err(Error::Conflict)?;
+    Ok(Snapshot { orders, stock })
 }
 
 fn read_events(path: &Path) -> Result<Vec<Event>, Error> {
@@ -87,6 +100,10 @@ fn decode(row: Stored) -> Result<Event, Error> {
             order: order.ok_or(Error::Corrupt("missing order reference"))?,
             quantity: quantity.ok_or(Error::Corrupt("missing quantity"))??,
         },
+        "stock_received" => Fact::StockReceived {
+            item: ItemId::new(from_db(row.item.ok_or(Error::Corrupt("missing item"))?)),
+            quantity: quantity.ok_or(Error::Corrupt("missing quantity"))??,
+        },
         _ => return Err(Error::Corrupt("unknown kind")),
     };
     Event::new(id, fact).map_err(|InvalidEvent::ZeroPayment| Error::Corrupt("zero payment"))
@@ -126,7 +143,7 @@ mod tests {
         let payment = Event::new(
             event_id(u64::MAX, u64::MAX),
             Fact::Paid {
-                order: opened.order(),
+                order: opened.order().unwrap(),
                 amount: Money::from_minor_units(u64::MAX),
             },
         )

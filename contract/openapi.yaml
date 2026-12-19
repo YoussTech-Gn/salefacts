@@ -1,0 +1,351 @@
+openapi: 3.0.3
+info:
+  title: daftar-sync inventory contract
+  version: 0.1.0
+  description: |
+    How other services ask daftar-sync about stock and place orders. It follows
+    the provisional-orders policy in `docs/decisions.md`.
+
+    - Stock never decides whether an order is recorded. An order is refused only
+      when it names an unknown item or an invalid quantity.
+    - Nothing here reserves stock or promises it. A reservation appears in an
+      order's status only when a `Reserved` event was recorded.
+    - Payment, reservation and fulfillment are three separate facts and are
+      reported separately. None is inferred from another.
+    - Customer-facing text built from this contract must say the request was
+      received and awaits confirmation, never "reserved" or "confirmed".
+servers:
+  - url: /
+    description: Relative to the host that serves the inventory API.
+tags:
+  - name: availability
+    description: A stock hint, never a promise.
+  - name: orders
+    description: Recording an order and reading its three separate facts.
+paths:
+  /items/{item}/availability:
+    get:
+      tags: [availability]
+      operationId: getAvailability
+      summary: Read the quantity on hand for an item, as a hint
+      description: |
+        `onHand` comes from the answering replica's local view and can be out of
+        date, and other devices may have sold the same units. It is a hint and
+        not a promise: an order for a quantity at or below `onHand` can still end
+        up flagged at risk, and an order above it is still received.
+      parameters:
+        - $ref: '#/components/parameters/Item'
+      responses:
+        '200':
+          description: The hint for this item.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Availability'
+              example:
+                item: 7
+                onHand: 1
+                isPromise: false
+        '404':
+          $ref: '#/components/responses/UnknownItem'
+  /orders:
+    post:
+      tags: [orders]
+      operationId: createOrder
+      summary: Record an order, once per operation key
+      description: |
+        Records the order immediately. Stock is not consulted, so a quantity
+        above what is on hand is still `received`.
+
+        The `Operation-Key` header makes the call safe to repeat:
+
+        - A key not seen before is processed, and its result, including a
+          `refused` result, is stored under the key.
+        - The same key with the same body returns the stored result with the same
+          status and body, and records nothing new.
+        - The same key with a different body is a 409 and records nothing.
+
+        Two bodies are the same when they have the same JSON members and values,
+        whatever the whitespace or member order.
+      parameters:
+        - $ref: '#/components/parameters/OperationKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateOrder'
+            example:
+              item: 7
+              quantity: 1
+      responses:
+        '200':
+          description: |
+            The outcome. `received` means the request was recorded and awaits
+            confirmation. `refused` means nothing was recorded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderOutcome'
+              examples:
+                received:
+                  summary: Order recorded, awaiting confirmation
+                  value:
+                    outcome: received
+                    order: 3-0
+                refused:
+                  summary: Unknown item
+                  value:
+                    outcome: refused
+                    reason: unknown_item
+        '400':
+          $ref: '#/components/responses/MalformedRequest'
+        '409':
+          description: |
+            The operation key was already used with a different body. Nothing was
+            recorded, and the stored result for the key is unchanged.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              example:
+                title: Operation key reused with a different body
+                status: 409
+  /orders/{order}:
+    get:
+      tags: [orders]
+      operationId: getOrder
+      summary: Read an order with payment, reservation and fulfillment separately
+      parameters:
+        - name: order
+          in: path
+          required: true
+          description: The `order` value returned when the order was received.
+          schema:
+            type: string
+            minLength: 1
+          example: 3-0
+      responses:
+        '200':
+          description: The order and its three facts.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderStatus'
+              example:
+                order: 3-0
+                item: 7
+                quantity: 1
+                payment:
+                  state: paid
+                  amount: 2500
+                reservation:
+                  state: not_reserved
+                fulfillment:
+                  state: pending
+                atRisk: true
+        '404':
+          description: No order is recorded under this identifier on the answering replica.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              example:
+                title: Order not found
+                status: 404
+components:
+  parameters:
+    Item:
+      name: item
+      in: path
+      required: true
+      description: Item identifier.
+      schema:
+        $ref: '#/components/schemas/ItemId'
+    OperationKey:
+      name: Operation-Key
+      in: header
+      required: true
+      description: |
+        Chosen by the caller, one per intended order, and reused when retrying
+        that order. Use a random value such as a UUID.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+      example: 5b0f6a52-0d1c-4f55-9d3a-7a1d0f6a9c11
+  responses:
+    UnknownItem:
+      description: No such item is known to the answering replica.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            title: Unknown item
+            status: 404
+    MalformedRequest:
+      description: |
+        The request is not a well-formed call: the `Operation-Key` header is
+        missing or out of range, or the body is not a JSON object with the two
+        required members of the right types. Nothing is stored under the key.
+        Content problems that are well formed, such as an unknown item or a zero
+        quantity, are a `refused` outcome and not this error.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            title: Malformed request
+            status: 400
+  schemas:
+    ItemId:
+      type: integer
+      format: int64
+      minimum: 0
+    Quantity:
+      type: integer
+      format: int64
+      description: A count of units. Values below 1 are not valid quantities.
+    Availability:
+      type: object
+      required: [item, onHand, isPromise]
+      properties:
+        item:
+          $ref: '#/components/schemas/ItemId'
+        onHand:
+          type: integer
+          minimum: 0
+          description: |
+            Units on hand in the answering replica's view. A hint only: it does
+            not account for orders other replicas have not synced yet.
+        isPromise:
+          type: boolean
+          enum: [false]
+          description: Always false. Nothing is reserved by reading availability.
+      additionalProperties: false
+    CreateOrder:
+      type: object
+      required: [item, quantity]
+      properties:
+        item:
+          $ref: '#/components/schemas/ItemId'
+        quantity:
+          $ref: '#/components/schemas/Quantity'
+      additionalProperties: false
+    OrderOutcome:
+      oneOf:
+        - $ref: '#/components/schemas/OrderReceived'
+        - $ref: '#/components/schemas/OrderRefused'
+      discriminator:
+        propertyName: outcome
+        mapping:
+          received: '#/components/schemas/OrderReceived'
+          refused: '#/components/schemas/OrderRefused'
+    OrderReceived:
+      type: object
+      required: [outcome, order]
+      properties:
+        outcome:
+          type: string
+          enum: [received]
+        order:
+          type: string
+          minLength: 1
+          description: |
+            Opaque order identifier for `GET /orders/{order}`. The order is
+            recorded and awaits confirmation. No stock is reserved.
+      additionalProperties: false
+    OrderRefused:
+      type: object
+      required: [outcome, reason]
+      properties:
+        outcome:
+          type: string
+          enum: [refused]
+        reason:
+          type: string
+          enum: [unknown_item, invalid_quantity]
+          description: |
+            `unknown_item`: the item is not known. `invalid_quantity`: the
+            quantity is below 1 or above the largest the ledger accepts. There is
+            deliberately no out-of-stock reason.
+      additionalProperties: false
+    OrderStatus:
+      type: object
+      required: [order, item, quantity, payment, reservation, fulfillment, atRisk]
+      properties:
+        order:
+          type: string
+          minLength: 1
+        item:
+          $ref: '#/components/schemas/ItemId'
+        quantity:
+          $ref: '#/components/schemas/Quantity'
+        payment:
+          type: object
+          description: Money recorded for this order. Says nothing about stock.
+          required: [state]
+          properties:
+            state:
+              type: string
+              enum: [not_paid, paid]
+            amount:
+              type: integer
+              format: int64
+              minimum: 1
+              description: Total recorded, in the smallest unit of the ledger's currency. Present when `state` is `paid`.
+          additionalProperties: false
+        reservation:
+          type: object
+          description: |
+            Present as `reserved` only when a `Reserved` event was recorded. A
+            paid order can be `not_reserved`.
+          required: [state]
+          properties:
+            state:
+              type: string
+              enum: [not_reserved, reserved]
+            quantity:
+              type: integer
+              format: int64
+              minimum: 1
+              description: Units reserved. Present when `state` is `reserved`.
+          additionalProperties: false
+        fulfillment:
+          type: object
+          description: |
+            Stays `pending` until a `HandedOver` event is recorded, including when
+            the order is paid or reserved.
+          required: [state]
+          properties:
+            state:
+              type: string
+              enum: [pending, handed_over]
+            quantity:
+              type: integer
+              format: int64
+              minimum: 1
+              description: Units handed over. Present when `state` is `handed_over`.
+          additionalProperties: false
+        atRisk:
+          type: boolean
+          description: |
+            A view derived from recorded events, not a ledger event. True when
+            this order is pending, its item's pending orders together ask for
+            more than the stock, and staff have not yet decided. Every competing
+            order is flagged and none is treated as first. Staff decide hand over,
+            backorder or refund.
+      additionalProperties: false
+    Problem:
+      type: object
+      description: Error in the style of RFC 9457.
+      required: [title, status]
+      properties:
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+      additionalProperties: false

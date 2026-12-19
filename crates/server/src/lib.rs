@@ -98,8 +98,11 @@ fn parse_args() -> Result<(PathBuf, SocketAddr, DeviceId), Error> {
 }
 
 async fn index(State(database): State<Arc<PathBuf>>) -> Response {
-    match load_orders(database.as_path()) {
-        Ok(orders) => Html(view::render_index(&orders)).into_response(),
+    match load_snapshot(database.as_path()) {
+        Ok(Snapshot { orders, stock }) => {
+            let at_risk = stock.at_risk(&orders);
+            Html(view::render_index(&orders, &at_risk)).into_response()
+        }
         Err(error) => server_error(&error),
     }
 }
@@ -108,11 +111,12 @@ async fn one_order(
     State(database): State<Arc<PathBuf>>,
     Path((device, sequence)): Path<(u64, u64)>,
 ) -> Response {
-    match load_orders(database.as_path()) {
-        Ok(orders) => {
+    match load_snapshot(database.as_path()) {
+        Ok(Snapshot { orders, stock }) => {
             let wanted = OrderId::opened_by(EventId::new(DeviceId::new(device), sequence));
+            let at_risk = stock.at_risk(&orders).contains(&wanted);
             match orders.into_iter().find(|order| order.order == wanted) {
-                Some(order) => Html(view::render_order(&order)).into_response(),
+                Some(order) => Html(view::render_order(&order, at_risk)).into_response(),
                 None => (
                     StatusCode::NOT_FOUND,
                     Html(view::render_missing(device, sequence)),

@@ -34,3 +34,10 @@ section h3,
 section p {
   margin: 0;
 }
+
+.at-risk {
+  border-left: 4px solid #8a1c00;
+  padding: 0.25rem 0 0.25rem 0.75rem;
+  color: #5c1300;
+  background: #fff4ef;
+}

@@ -52,6 +52,10 @@ Paths: `docs/demo.md`
 Accepted when: a recorded run shows two devices, one unit, disconnect, both sales, reconnect and the merchant's view.
 Depends on DS-9a for the command that produces the run.
 
+## DS-11 At-risk flag on the status pages
+Paths: `crates/server`, `web/`, `README.md`
+Accepted when: the HTML index and order pages show the at-risk flag of `docs/decisions.md` rule 5 beside payment, reservation and fulfillment, name no winner, and a test with two orders for the last unit finds both flagged.
+
 ## DOC-1 README reflects what exists
 Paths: `README.md`
 Accepted when: every command in it was run and works, every claim matches merged code, and open limits are listed.

@@ -10,6 +10,8 @@ cargo run -p demo
 
 The optional argument is the simulator seed (default 7). The same seed prints the same run, and `cargo test -p demo` checks that every seed tried ends in the same outcome. The output below is the unedited output of that command on this commit.
 
+To look at step 4 in a browser, add `--keep-ledger PATH`: the run is the same, device 1's ledger stays at PATH, and `cargo run -p server -- PATH` serves it at `http://127.0.0.1:8080/`. An existing PATH is refused.
+
 ```
 seed 7: two devices, one unit of item 7
 

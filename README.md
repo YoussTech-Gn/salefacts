@@ -35,13 +35,20 @@ cargo run -p demo
 cargo run -p demo -- 7
 ```
 
-A seed that is not a whole number exits 1 and prints `Error: "usage: demo [seed], where seed is a whole number"`:
+A seed that is not a whole number exits 1 and prints `Error: "usage: demo [seed] [--keep-ledger PATH], where seed is a whole number"`:
 
 ```
 cargo run -p demo -- not-a-number
 ```
 
-The server needs an existing ledger file. This repository has no command that creates that file for a merchant. The tests and the demo create ledger files themselves.
+The server needs an existing ledger file. To see the merchant's pages in a browser, keep the demonstration's ledger and serve it. `--keep-ledger` refuses a path that already exists.
+
+```
+cargo run -p demo -- 7 --keep-ledger /tmp/daftar-sync-demo.db
+cargo run -p server -- /tmp/daftar-sync-demo.db
+```
+
+Then open `http://127.0.0.1:8080/`. It lists the two orders for the one unit, each paid, not reserved and pending. This repository has no command that creates an empty ledger for a merchant.
 
 ```
 cargo run -p server -- --help
@@ -67,7 +74,7 @@ On that empty ledger, `/` answered `No orders recorded.`, availability answered 
 
 - Inventory policy. `docs/decisions.md` records provisional orders as a default chosen while the owner was unavailable. The owner may overrule it. `docs/DESIGN.md` still lists the three candidates as an open owner decision.
 - No network sync. `crates/sync-engine` is an in-memory replica. Nothing in this repository sends events from one device to another over a network.
-- No command writes a merchant ledger. The server refuses to start when the database file is missing.
+- No command creates an empty merchant ledger. `cargo run -p demo -- --keep-ledger PATH` writes the demonstration's ledger only. The server refuses to start when the database file is missing.
 - The HTTP API records an order. It has no endpoint that records a payment, a reservation, a hand-over, or stock received. Those facts appear in status only when the ledger already holds the matching event.
 - No refund event exists. `crates/ledger-core` has no refund fact.
 - Staff actions for an at-risk order (hand over, backorder, refund) are not implemented. The flag is a view.
@@ -83,7 +90,8 @@ Verified by running, on 19 December 2026, from this repository, with `rustc 1.10
 - `cargo clippy --workspace --all-targets -- -D warnings` exited 0.
 - `cargo test --workspace` exited 0.
 - `cargo run -p demo` and `cargo run -p demo -- 7` both exited 0 and printed the same seed-7 run: after reconnect, both orders were at risk, both payments were recorded, reservation was `not_reserved`, fulfillment was `pending`, and availability reported `isPromise: false`.
-- `cargo run -p demo -- not-a-number` exited 1 and printed `Error: "usage: demo [seed], where seed is a whole number"`.
+- `cargo run -p demo -- not-a-number` exited 1 and printed `Error: "usage: demo [seed] [--keep-ledger PATH], where seed is a whole number"`.
+- `cargo run -p demo -- 7 --keep-ledger /tmp/daftar-sync-demo.db` exited 0 and printed the same seed-7 run, then the `Serve it with` line. Running it again with the same path exited 1 with `already exists` and left the file unchanged. `cargo run -p server` on that file served `/` with two orders, and `/orders/2-0` answered `atRisk: true`, payment `paid`, reservation `not_reserved`.
 - `cargo run -p server -- --help` exited 1 and printed the usage text.
 - `cargo run -p server -- /tmp/daftar-sync-missing-ledger.db` exited 1 with `no ledger file at /tmp/daftar-sync-missing-ledger.db`.
 - `cargo run -p server -- /tmp/daftar-sync-readme-ledger.db` printed `listening on http://127.0.0.1:8080`. The five `curl` commands above were then run against that process. The same ledger was also served on `127.0.0.1:18080` with an explicit listen address. The ledger file was created for this check with the table definitions in `crates/outbox`; that creation step is not a repository command.

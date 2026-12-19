@@ -59,3 +59,7 @@ Accepted when: the HTML index and order pages show the at-risk flag of `docs/dec
 ## DOC-1 README reflects what exists
 Paths: `README.md`
 Accepted when: every command in it was run and works, every claim matches merged code, and open limits are listed.
+
+## DS-12 Keep the demonstration's ledger
+Paths: `crates/demo`, `docs/demo.md`, `README.md`
+Accepted when: `cargo run -p demo -- --keep-ledger PATH` writes device 1's ledger to PATH and the server can serve it, an existing PATH is refused and left unchanged, and the output without the flag is unchanged.

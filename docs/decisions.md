@@ -12,7 +12,7 @@ This answers the first question in `docs/DESIGN.md` ("must a sale ever be final 
 2. The ledger never refuses an event because of stock. Stock is not a precondition for recording a fact that already happened.
 3. No reservation is ever promised to a customer. A reserved fact exists only when a `Reserved` event was recorded.
 4. Fulfillment stays pending until a `HandedOver` event is recorded.
-5. After sync, an order whose quantity exceeds the stock available to it is flagged at risk for staff. Staff then decide one of: hand over, backorder, or refund.
+5. After sync, when the pending orders for an item together ask for more than its stock, every one of those competing orders is flagged at risk for staff. No order is treated as first: with one unit and two orders, both are flagged. Staff then decide, for each flagged order, one of: hand over, backorder, or refund.
 6. The flag is a view derived from recorded events. It is not a ledger event, and the ledger is not adjusted automatically (see "Decisions already taken" in `docs/DESIGN.md`).
 7. Customer-facing text says the request was received and awaits confirmation. It never says "reserved" or "confirmed".
 

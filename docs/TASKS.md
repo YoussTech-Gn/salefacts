@@ -51,3 +51,7 @@ Accepted when: one command runs two simulated devices, one unit, disconnect, bot
 Paths: `docs/demo.md`
 Accepted when: a recorded run shows two devices, one unit, disconnect, both sales, reconnect and the merchant's view.
 Depends on DS-9a for the command that produces the run.
+
+## DOC-1 README reflects what exists
+Paths: `README.md`
+Accepted when: every command in it was run and works, every claim matches merged code, and open limits are listed.

@@ -1,10 +1,10 @@
-# daftar-sync
+# SaleFacts
 
 **A sales ledger for shops that sell from more than one phone, even when the internet is down. No sale or payment is lost, and when two phones sell the same last item, the merchant sees it.**
 
 ## Why it exists
 
-Many small shops sell from two or three phones on a weak connection. When two phones each sell the last bag while offline, most apps either block the sale, drop one of the records, or quietly show stock that is not there. The money was taken either way. daftar-sync keeps every fact and shows the conflict to a person who can fix it.
+Many small shops sell from two or three phones on a weak connection. When two phones each sell the last bag while offline, most apps either block the sale, drop one of the records, or quietly show stock that is not there. The money was taken either way. SaleFacts keeps every fact and shows the conflict to a person who can fix it.
 
 ## What it does
 
@@ -30,8 +30,8 @@ The demo prints each step. After reconnect, both phones agree: two orders, both 
 See the merchant's view in a browser:
 
 ```sh
-cargo run -p demo -- 7 --keep-ledger /tmp/daftar-demo.db
-cargo run -p server -- /tmp/daftar-demo.db
+cargo run -p demo -- 7 --keep-ledger /tmp/salefacts-demo.db
+cargo run -p server -- /tmp/salefacts-demo.db
 ```
 
 Open <http://127.0.0.1:8080/>. The page says `2 orders at risk. Each needs a staff decision.` and lists both orders with payment, reservation and fulfillment shown apart.
@@ -96,7 +96,7 @@ docs/                decisions, design, demo walkthrough, task list
 
 ## Related
 
-[sabar](https://github.com/YoussTech-Gn/sabar) is a WhatsApp order bot that reads stock through this repository's inventory API.
+[UnknownSend](https://github.com/YoussTech-Gn/unknownsend) is a WhatsApp order bot that reads stock through this repository's inventory API.
 
 ## Contributing
 

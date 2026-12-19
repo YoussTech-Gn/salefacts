@@ -1,9 +1,9 @@
 openapi: 3.0.3
 info:
-  title: daftar-sync inventory contract
+  title: SaleFacts inventory contract
   version: 0.1.0
   description: |
-    How other services ask daftar-sync about stock and place orders. It follows
+    How other services ask SaleFacts about stock and place orders. It follows
     the provisional-orders policy in `docs/decisions.md`.
 
     - Stock never decides whether an order is recorded. An order is refused only

@@ -1,0 +1,20 @@
+name: hygiene
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  hygiene:
+    # Dependabot branches and commits follow its own naming; they are reviewed by hand.
+    if: github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: Branch name, authors, commit messages
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          BRANCH: ${{ github.head_ref }}
+        run: bash .github/hygiene.sh

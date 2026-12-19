@@ -43,6 +43,11 @@ Depends on DS-10a for the stock the contract reads.
 Paths: `crates/ledger-core`, `crates/outbox`, `crates/server`, `docs/decisions.md`
 Accepted when: stock received is a ledger event, quantity on hand and the at-risk flag are derived from recorded events, and an operation key and the events it caused are stored in one transaction.
 
+## DS-9a Demonstration runner
+Paths: `crates/demo`
+Accepted when: one command runs two simulated devices, one unit, disconnect, both sales and reconnect, and prints the merchant's view from the server. The same seed prints the same run.
+
 ## DS-9 Two-device demonstration
 Paths: `docs/demo.md`
 Accepted when: a recorded run shows two devices, one unit, disconnect, both sales, reconnect and the merchant's view.
+Depends on DS-9a for the command that produces the run.

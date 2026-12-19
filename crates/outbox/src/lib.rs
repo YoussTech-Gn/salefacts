@@ -19,7 +19,7 @@ const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS ledger (
     device         INTEGER NOT NULL,
     sequence       INTEGER NOT NULL,
-    kind           TEXT NOT NULL CHECK (kind IN ('ordered', 'paid', 'reserved', 'handed_over')),
+    kind           TEXT NOT NULL CHECK (kind IN ('ordered', 'paid', 'reserved', 'handed_over', 'stock_received')),
     order_device   INTEGER,
     order_sequence INTEGER,
     item           INTEGER,
@@ -36,6 +36,12 @@ CREATE TABLE IF NOT EXISTS outbox (
     UNIQUE (device, sequence),
     FOREIGN KEY (device, sequence) REFERENCES ledger (device, sequence)
 );
+
+CREATE TABLE IF NOT EXISTS operations (
+    key      TEXT PRIMARY KEY,
+    request  TEXT NOT NULL,
+    response TEXT NOT NULL
+) WITHOUT ROWID;
 ";
 
 #[derive(Debug)]
@@ -47,6 +53,19 @@ pub enum Error {
     UnknownEvent(EventId),
     /// A stored row does not describe a valid event.
     Corrupt(&'static str),
+    /// The device has used every sequence number.
+    SequenceExhausted(DeviceId),
+}
+
+/// What [`Outbox::record_operation`] did.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Operation {
+    /// The key was new. Its events and this response are now stored.
+    Recorded(String),
+    /// The key was used before with the same request. Nothing was written.
+    Stored(String),
+    /// The key was used before with a different request. Nothing was written.
+    KeyReused,
 }
 
 impl fmt::Display for Error {
@@ -56,6 +75,9 @@ impl fmt::Display for Error {
             Error::Duplicate(id) => write!(f, "event {id:?} is already recorded"),
             Error::UnknownEvent(id) => write!(f, "event {id:?} has no outbox entry"),
             Error::Corrupt(why) => write!(f, "stored event is invalid: {why}"),
+            Error::SequenceExhausted(device) => {
+                write!(f, "device {} has no sequence numbers left", device.get())
+            }
         }
     }
 }
@@ -85,6 +107,8 @@ impl Outbox {
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(None, "synchronous", "FULL")?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
+        // Several handlers may write at once. Wait for the lock instead of failing.
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
         conn.execute_batch(SCHEMA)?;
         Ok(Self { conn })
     }
@@ -98,6 +122,74 @@ impl Outbox {
         insert_outbox(&tx, event.id())?;
         tx.commit()?;
         Ok(())
+    }
+
+    /// Runs one caller operation at most once per `key`.
+    ///
+    /// `request` is the caller's canonical form of the request. A key seen
+    /// before with the same `request` returns the stored response and writes
+    /// nothing. With a different `request` it returns [`Operation::KeyReused`]
+    /// and writes nothing. A new key calls `plan` with the next free sequence
+    /// number of `device`, then stores the planned facts (as events of `device`,
+    /// numbered from that sequence), their outbox entries, the key and the
+    /// response in one transaction. `plan` may return no facts, which stores
+    /// only the response.
+    pub fn record_operation(
+        &mut self,
+        key: &str,
+        request: &str,
+        device: DeviceId,
+        plan: impl FnOnce(u64) -> (Vec<Fact>, String),
+    ) -> Result<Operation, Error> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let seen: Option<(String, String)> = tx
+            .query_row(
+                "SELECT request, response FROM operations WHERE key = ?1",
+                params![key],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .map(Some)
+            .or_else(|e| match e {
+                rusqlite::Error::QueryReturnedNoRows => Ok(None),
+                other => Err(other),
+            })?;
+        if let Some((stored_request, response)) = seen {
+            return Ok(if stored_request == request {
+                Operation::Stored(response)
+            } else {
+                Operation::KeyReused
+            });
+        }
+        let last: Option<i64> = tx.query_row(
+            "SELECT MAX(sequence) FROM ledger WHERE device = ?1",
+            params![to_db(device.get())],
+            |row| row.get(0),
+        )?;
+        let first = match last {
+            None => 0,
+            Some(last) => from_db(last)
+                .checked_add(1)
+                .ok_or(Error::SequenceExhausted(device))?,
+        };
+        let (facts, response) = plan(first);
+        for (offset, fact) in facts.into_iter().enumerate() {
+            let sequence = u64::try_from(offset)
+                .ok()
+                .and_then(|offset| first.checked_add(offset))
+                .ok_or(Error::SequenceExhausted(device))?;
+            let event = Event::new(EventId::new(device, sequence), fact)
+                .map_err(|InvalidEvent::ZeroPayment| Error::Corrupt("zero payment"))?;
+            insert_ledger(&tx, &event)?;
+            insert_outbox(&tx, event.id())?;
+        }
+        tx.execute(
+            "INSERT INTO operations (key, request, response) VALUES (?1, ?2, ?3)",
+            params![key, request, response],
+        )?;
+        tx.commit()?;
+        Ok(Operation::Recorded(response))
     }
 
     /// Events not yet marked sent, in the order they were recorded.
@@ -140,6 +232,13 @@ impl Outbox {
 fn insert_ledger(conn: &Connection, event: &Event) -> Result<(), Error> {
     let id = event.id();
     let (kind, order, item, quantity, amount) = match *event.fact() {
+        Fact::StockReceived { item, quantity } => (
+            "stock_received",
+            None,
+            Some(item.get()),
+            Some(quantity.get()),
+            None,
+        ),
         Fact::Ordered { item, quantity } => (
             "ordered",
             None,
@@ -236,6 +335,10 @@ fn decode(row: Row) -> Result<Event, Error> {
             order: order()?,
             quantity: quantity()?,
         },
+        "stock_received" => Fact::StockReceived {
+            item: ItemId::new(from_db(row.item.ok_or(Error::Corrupt("missing item"))?)),
+            quantity: quantity()?,
+        },
         _ => return Err(Error::Corrupt("unknown kind")),
     };
     Event::new(id, fact).map_err(|InvalidEvent::ZeroPayment| Error::Corrupt("zero payment"))
@@ -263,7 +366,7 @@ mod tests {
         Quantity::new(n).unwrap()
     }
 
-    fn all_four_kinds() -> Vec<Event> {
+    fn all_kinds() -> Vec<Event> {
         let opened = Event::new(
             id(1, 0),
             Fact::Ordered {
@@ -272,7 +375,7 @@ mod tests {
             },
         )
         .unwrap();
-        let order = opened.order();
+        let order = opened.order().unwrap();
         vec![
             opened,
             Event::new(
@@ -299,6 +402,14 @@ mod tests {
                 },
             )
             .unwrap(),
+            Event::new(
+                id(3, 0),
+                Fact::StockReceived {
+                    item: ItemId::new(7),
+                    quantity: qty(u32::MAX),
+                },
+            )
+            .unwrap(),
         ]
     }
 
@@ -310,7 +421,7 @@ mod tests {
     fn every_kind_survives_storage_unchanged_and_in_order() {
         let dir = tempfile::tempdir().unwrap();
         let mut outbox = open(&dir);
-        let events = all_four_kinds();
+        let events = all_kinds();
         for event in &events {
             outbox.record(event).unwrap();
         }
@@ -320,7 +431,7 @@ mod tests {
     #[test]
     fn recorded_events_are_still_there_after_reopening() {
         let dir = tempfile::tempdir().unwrap();
-        let events = all_four_kinds();
+        let events = all_kinds();
         {
             let mut outbox = open(&dir);
             for event in &events {
@@ -334,7 +445,7 @@ mod tests {
     fn recording_an_event_twice_is_refused_and_leaves_one_copy() {
         let dir = tempfile::tempdir().unwrap();
         let mut outbox = open(&dir);
-        let event = all_four_kinds().remove(0);
+        let event = all_kinds().remove(0);
         outbox.record(&event).unwrap();
 
         assert!(matches!(
@@ -357,7 +468,7 @@ mod tests {
             )
             .unwrap();
 
-        assert!(outbox.record(&all_four_kinds()[0]).is_err());
+        assert!(outbox.record(&all_kinds()[0]).is_err());
         crash_tests::assert_consistent(&outbox.conn, 0);
     }
 
@@ -365,7 +476,7 @@ mod tests {
     fn a_sent_event_leaves_pending_but_stays_in_the_ledger() {
         let dir = tempfile::tempdir().unwrap();
         let mut outbox = open(&dir);
-        let events = all_four_kinds();
+        let events = all_kinds();
         for event in &events {
             outbox.record(event).unwrap();
         }
@@ -384,5 +495,129 @@ mod tests {
             outbox.mark_sent(id(1, 99)),
             Err(Error::UnknownEvent(_))
         ));
+    }
+
+    fn ordered_fact(item: u64) -> Fact {
+        Fact::Ordered {
+            item: ItemId::new(item),
+            quantity: qty(1),
+        }
+    }
+
+    #[test]
+    fn a_new_key_stores_the_events_the_key_and_the_response_together() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut outbox = open(&dir);
+        let device = DeviceId::new(9);
+
+        let first = outbox
+            .record_operation("k1", "item=7", device, |next| {
+                assert_eq!(next, 0);
+                (vec![ordered_fact(7)], "first".into())
+            })
+            .unwrap();
+        let second = outbox
+            .record_operation("k2", "item=8", device, |next| {
+                assert_eq!(next, 1, "the next key continues the device's sequence");
+                (vec![ordered_fact(8)], "second".into())
+            })
+            .unwrap();
+
+        assert_eq!(first, Operation::Recorded("first".into()));
+        assert_eq!(second, Operation::Recorded("second".into()));
+        assert_eq!(outbox.pending().unwrap().len(), 2);
+        crash_tests::assert_consistent(&outbox.conn, 2);
+    }
+
+    #[test]
+    fn the_same_key_and_request_returns_the_stored_response_without_planning() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut outbox = open(&dir);
+        let device = DeviceId::new(9);
+        outbox
+            .record_operation("k", "item=7", device, |_| {
+                (vec![ordered_fact(7)], "stored".into())
+            })
+            .unwrap();
+
+        let again = outbox
+            .record_operation("k", "item=7", device, |_| {
+                panic!("a repeated key must not plan again")
+            })
+            .unwrap();
+
+        assert_eq!(again, Operation::Stored("stored".into()));
+        assert_eq!(outbox.pending().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn the_same_key_with_another_request_is_reported_and_writes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut outbox = open(&dir);
+        let device = DeviceId::new(9);
+        outbox
+            .record_operation("k", "item=7", device, |_| {
+                (vec![ordered_fact(7)], "stored".into())
+            })
+            .unwrap();
+
+        let other = outbox
+            .record_operation("k", "item=8", device, |_| {
+                panic!("a reused key must not plan")
+            })
+            .unwrap();
+
+        assert_eq!(other, Operation::KeyReused);
+        assert_eq!(outbox.pending().unwrap().len(), 1);
+        crash_tests::assert_consistent(&outbox.conn, 1);
+    }
+
+    #[test]
+    fn a_response_without_events_is_stored_under_its_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut outbox = open(&dir);
+        let device = DeviceId::new(9);
+        outbox
+            .record_operation("k", "r", device, |_| (Vec::new(), "refused".into()))
+            .unwrap();
+
+        let again = outbox
+            .record_operation("k", "r", device, |_| panic!("stored"))
+            .unwrap();
+        assert_eq!(again, Operation::Stored("refused".into()));
+        assert!(outbox.pending().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_failure_while_recording_leaves_neither_events_nor_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut outbox = open(&dir);
+        let device = DeviceId::new(9);
+        outbox
+            .conn
+            .execute_batch(
+                "CREATE TEMP TRIGGER refuse_key BEFORE INSERT ON main.operations
+                 BEGIN SELECT RAISE(ABORT, 'key refused'); END;",
+            )
+            .unwrap();
+
+        assert!(
+            outbox
+                .record_operation("k", "r", device, |_| (vec![ordered_fact(7)], "x".into()))
+                .is_err()
+        );
+        crash_tests::assert_consistent(&outbox.conn, 0);
+
+        outbox
+            .conn
+            .execute_batch("DROP TRIGGER refuse_key;")
+            .unwrap();
+        let retried = outbox
+            .record_operation("k", "r", device, |next| {
+                assert_eq!(next, 0, "the failed attempt used no sequence number");
+                (vec![ordered_fact(7)], "x".into())
+            })
+            .unwrap();
+        assert_eq!(retried, Operation::Recorded("x".into()));
     }
 }

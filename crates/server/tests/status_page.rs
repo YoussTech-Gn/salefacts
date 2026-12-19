@@ -48,7 +48,7 @@ async fn the_page_shows_the_three_statuses_independently() {
     let payment = Event::new(
         event_id(1, 1),
         Fact::Paid {
-            order: order.order(),
+            order: order.order().unwrap(),
             amount: Money::from_minor_units(5_000),
         },
     )

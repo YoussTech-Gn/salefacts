@@ -11,12 +11,15 @@ workspace = true
 [dependencies]
 axum = "0.8"
 ledger-core = { version = "0.0.0", path = "../ledger-core" }
+outbox = { version = "0.0.0", path = "../outbox" }
 rusqlite = { version = "0.40.2", features = ["bundled"] }
+serde_json = "1"
 sync-engine = { version = "0.0.0", path = "../sync-engine" }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net"] }
 
 [dev-dependencies]
 http-body-util = "0.1"
-outbox = { version = "0.0.0", path = "../outbox" }
+jsonschema = { version = "0.66.1", default-features = false }
+serde_yaml_ng = "0.10.0"
 tempfile = "3.27.0"
 tower = { version = "0.5", features = ["util"] }

@@ -1,4 +1,5 @@
-//! Immutable ledger events and the four facts: ordered, paid, reserved, handed over.
+//! Immutable ledger events and the four order facts: ordered, paid, reserved, handed over.
+//! A fifth event, stock received, belongs to no order and records units entering stock.
 //!
 //! Money and quantity are separate types. Nothing converts one into the other and
 //! nothing compares or adds them, so a sum of "bags" and "francs" does not compile.

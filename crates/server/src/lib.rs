@@ -1,9 +1,11 @@
-//! Merchant status view. Each order shows payment, reservation, and fulfillment
-//! as separate facts read from the ledger.
+//! Merchant status view and the JSON inventory API. Each order shows payment,
+//! reservation, and fulfillment as separate facts read from the ledger.
 
+mod api;
 mod error;
 mod ledger;
 mod status;
+mod stock;
 mod view;
 
 use std::net::SocketAddr;
@@ -18,10 +20,24 @@ use axum::routing::get;
 use ledger_core::{DeviceId, EventId, OrderId};
 
 pub use error::Error;
-pub use ledger::load_orders;
+pub use ledger::{Snapshot, load_orders, load_snapshot};
 pub use status::{Fulfillment, OrderStatus, Payment, Reservation, orders_from_events};
+pub use stock::Stock;
+
+/// The device whose events the server records unless told otherwise.
+pub const DEFAULT_DEVICE: DeviceId = DeviceId::new(0);
 
 pub fn router(database: PathBuf) -> Router {
+    router_for_device(database, DEFAULT_DEVICE)
+}
+
+/// `device` names the events the API records, so it must be unique among the
+/// devices that sync with this ledger.
+pub fn router_for_device(database: PathBuf, device: DeviceId) -> Router {
+    api::router(database.clone(), device).merge(status_router(database))
+}
+
+fn status_router(database: PathBuf) -> Router {
     Router::new()
         .route("/", get(index))
         .route("/orders/{device}/{sequence}", get(one_order))
@@ -30,8 +46,16 @@ pub fn router(database: PathBuf) -> Router {
 }
 
 pub async fn serve(database: PathBuf, listen: SocketAddr) -> Result<(), Error> {
+    serve_for_device(database, listen, DEFAULT_DEVICE).await
+}
+
+pub async fn serve_for_device(
+    database: PathBuf,
+    listen: SocketAddr,
+    device: DeviceId,
+) -> Result<(), Error> {
     load_orders(&database)?;
-    let router = router(database);
+    let router = router_for_device(database, device);
     let listener = tokio::net::TcpListener::bind(listen)
         .await
         .map_err(Error::Bind)?;
@@ -42,27 +66,35 @@ pub async fn serve(database: PathBuf, listen: SocketAddr) -> Result<(), Error> {
 }
 
 pub fn run() -> Result<(), Error> {
-    let (database, listen) = parse_args()?;
+    let (database, listen, device) = parse_args()?;
     let runtime = tokio::runtime::Runtime::new().map_err(Error::Bind)?;
-    runtime.block_on(serve(database, listen))
+    runtime.block_on(serve_for_device(database, listen, device))
 }
 
-fn parse_args() -> Result<(PathBuf, SocketAddr), Error> {
+fn parse_args() -> Result<(PathBuf, SocketAddr, DeviceId), Error> {
+    let mut positional = Vec::new();
+    let mut device = DEFAULT_DEVICE;
     let mut args = std::env::args().skip(1);
-    let Some(database) = args.next() else {
-        return Err(Error::Usage);
-    };
-    if database == "--help" || database == "-h" {
-        return Err(Error::Usage);
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--help" | "-h" => return Err(Error::Usage),
+            "--device" => {
+                let value = args.next().ok_or(Error::Usage)?;
+                device = DeviceId::new(value.parse().map_err(|_| Error::Usage)?);
+            }
+            _ => positional.push(arg),
+        }
     }
-    let listen = match args.next() {
+    let mut positional = positional.into_iter();
+    let database = positional.next().ok_or(Error::Usage)?;
+    let listen = match positional.next() {
         None => SocketAddr::from(([127, 0, 0, 1], 8080)),
         Some(value) => value.parse().map_err(|_| Error::Usage)?,
     };
-    if args.next().is_some() {
+    if positional.next().is_some() {
         return Err(Error::Usage);
     }
-    Ok((PathBuf::from(database), listen))
+    Ok((PathBuf::from(database), listen, device))
 }
 
 async fn index(State(database): State<Arc<PathBuf>>) -> Response {

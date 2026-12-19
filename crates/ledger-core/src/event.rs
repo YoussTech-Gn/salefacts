@@ -77,16 +77,37 @@ pub enum EventKind {
     Paid,
     Reserved,
     HandedOver,
+    StockReceived,
 }
 
 /// What an event says happened. The four facts are independent: a payment says
 /// nothing about stock, and a reservation says nothing about payment.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Fact {
-    Ordered { item: ItemId, quantity: Quantity },
-    Paid { order: OrderId, amount: Money },
-    Reserved { order: OrderId, quantity: Quantity },
-    HandedOver { order: OrderId, quantity: Quantity },
+    Ordered {
+        item: ItemId,
+        quantity: Quantity,
+    },
+    Paid {
+        order: OrderId,
+        amount: Money,
+    },
+    Reserved {
+        order: OrderId,
+        quantity: Quantity,
+    },
+    HandedOver {
+        order: OrderId,
+        quantity: Quantity,
+    },
+    /// Units entered the stock of an item. The item is known to the ledger from
+    /// its first such event. It belongs to no order, and it is a fact to add up,
+    /// not a level to overwrite: two devices that each record one cannot
+    /// disagree about which is newer.
+    StockReceived {
+        item: ItemId,
+        quantity: Quantity,
+    },
 }
 
 impl Fact {
@@ -96,6 +117,7 @@ impl Fact {
             Fact::Paid { .. } => EventKind::Paid,
             Fact::Reserved { .. } => EventKind::Reserved,
             Fact::HandedOver { .. } => EventKind::HandedOver,
+            Fact::StockReceived { .. } => EventKind::StockReceived,
         }
     }
 }
@@ -168,13 +190,15 @@ impl Event {
         self.fact.kind()
     }
 
-    /// The order this event belongs to. An `Ordered` event opens its own order.
-    pub const fn order(&self) -> OrderId {
+    /// The order this event belongs to, or `None` for a stock event. An `Ordered`
+    /// event opens its own order.
+    pub const fn order(&self) -> Option<OrderId> {
         match self.fact {
-            Fact::Ordered { .. } => OrderId::opened_by(self.id),
+            Fact::Ordered { .. } => Some(OrderId::opened_by(self.id)),
             Fact::Paid { order, .. }
             | Fact::Reserved { order, .. }
-            | Fact::HandedOver { order, .. } => order,
+            | Fact::HandedOver { order, .. } => Some(order),
+            Fact::StockReceived { .. } => None,
         }
     }
 }
